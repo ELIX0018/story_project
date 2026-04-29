@@ -12,14 +12,24 @@
       </div>
       <h1 class="reader-title">{{ chapterTitle }}</h1>
       <div class="header-buttons">
-        <button 
-          v-if="hasAudioLinks"
-          class="btn btn-auto-play"
-          :class="{ playing: isAutoPlaying }"
-          @click="toggleAutoPlay"
-        >
-          {{ isAutoPlaying ? '停止自动播放' : '自动播放' }}
-        </button>
+        <template v-if="hasAudioLinks">
+          <button 
+            v-if="hasValidAudioUrls"
+            class="btn btn-auto-play"
+            :class="{ playing: isAutoPlaying }"
+            @click="toggleAutoPlay"
+          >
+            {{ isAutoPlaying ? '停止自动播放' : '自动播放' }}
+          </button>
+          <button 
+            v-else
+            class="btn"
+            :disabled="true"
+            title="请先配置音频 API 链接"
+          >
+            自动播放 (需配置)
+          </button>
+        </template>
         <button 
           class="btn" 
           @click="goToNext"
@@ -60,7 +70,9 @@ const loading = ref(false)
 
 const currentChapter = computed(() => readerStore.currentChapter)
 const hasAudioLinks = computed(() => readerStore.hasAudioLinks)
+const hasValidAudioUrls = computed(() => readerStore.hasValidAudioUrls)
 const isAutoPlaying = computed(() => readerStore.isAutoPlaying)
+const apiLink = computed(() => readerStore.apiLink)
 
 const chapterTitle = computed(() => {
   return currentChapter.value?.title || '未命名章节'

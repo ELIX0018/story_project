@@ -15,6 +15,10 @@ export const useReaderStore = defineStore('reader', () => {
     return currentChapter.value?.audio_links?.length > 0
   })
   
+  const hasValidAudioUrls = computed(() => {
+    return apiLink.value && currentChapter.value?.audio_links?.length > 0
+  })
+  
   const audioUrls = computed(() => {
     if (!apiLink.value || !currentChapter.value?.audio_links) {
       return []
@@ -112,6 +116,7 @@ export const useReaderStore = defineStore('reader', () => {
     isAutoPlaying,
     currentAudioIndex,
     hasAudioLinks,
+    hasValidAudioUrls,
     audioUrls,
     fetchBooks,
     fetchChapter,

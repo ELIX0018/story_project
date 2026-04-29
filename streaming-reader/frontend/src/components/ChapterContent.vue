@@ -1,20 +1,36 @@
 <template>
   <div class="chapter-content">
     <template v-for="(segment, index) in parsedContent" :key="index">
-      <template v-if="segment.type === 'text'">
-        <span>{{ segment.text }}</span>
+      <template v-if="segment.type === 'break'">
+        <br />
       </template>
-      <template v-else-if="segment.type === 'audio'">
+      <template v-else-if="segment.type === 'audio-line'">
         <span 
-          class="audio-link"
-          :class="{ playing: isCurrentAudio(segment.index) }"
-          @click="playAudio(segment.index)"
+          class="audio-sentence"
+          :class="{ 
+            playing: isCurrentAudio(segment.audioIndex),
+            disabled: !hasApiLink
+          }"
+          @click="playAudio(segment.audioIndex)"
         >
-          [播放语音]
+          {{ segment.text }}
+          <span class="audio-indicator">
+            {{ isCurrentAudio(segment.audioIndex) ? '🔊' : '🔈' }}
+          </span>
         </span>
+        <br />
       </template>
-      <br v-if="segment.break" />
+      <template v-else>
+        <span>{{ segment.text }}</span>
+        <br v-if="segment.break" />
+      </template>
     </template>
+    
+    <div v-if="hasAudioMarkers && !hasApiLink" class="api-hint">
+      <span class="hint-icon">💡</span>
+      <span>检测到语音标记，请先在设置页面配置音频 API 链接后才能播放。</span>
+      <router-link to="/settings" class="hint-link">前往设置</router-link>
+    </div>
   </div>
 </template>
 
@@ -35,56 +51,73 @@ const readerStore = useReaderStore()
 
 const currentAudioIndex = computed(() => readerStore.currentAudioIndex)
 const isAutoPlaying = computed(() => readerStore.isAutoPlaying)
+const apiLink = computed(() => readerStore.apiLink)
+
+const hasApiLink = computed(() => !!apiLink.value)
 
 const parsedContent = computed(() => {
   const result = []
   const audioPattern = /\[([^\]]+\.wav)\]/g
-  let lastIndex = 0
-  let match
-  let audioIndex = 0
-  
   const content = props.content || ''
   
-  while ((match = audioPattern.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      const textBefore = content.slice(lastIndex, match.index)
-      const lines = textBefore.split('\n')
-      
-      lines.forEach((line, lineIndex) => {
-        if (lineIndex > 0) {
-          result.push({ type: 'break', break: true })
-        }
-        if (line) {
-          result.push({ type: 'text', text: line })
-        }
+  const lines = content.split('\n')
+  let globalAudioIndex = 0
+  
+  lines.forEach((line) => {
+    const matches = []
+    let match
+    
+    audioPattern.lastIndex = 0
+    while ((match = audioPattern.exec(line)) !== null) {
+      matches.push({
+        index: match.index,
+        length: match[0].length,
+        path: match[1]
       })
     }
     
-    result.push({ 
-      type: 'audio', 
-      index: audioIndex,
-      path: match[1]
-    })
-    
-    audioIndex++
-    lastIndex = match.index + match[0].length
-  }
-  
-  if (lastIndex < content.length) {
-    const remainingText = content.slice(lastIndex)
-    const lines = remainingText.split('\n')
-    
-    lines.forEach((line, lineIndex) => {
-      if (lineIndex > 0) {
-        result.push({ type: 'break', break: true })
-      }
+    if (matches.length === 0) {
       if (line) {
-        result.push({ type: 'text', text: line })
+        result.push({ type: 'text', text: line, break: false })
       }
+      result.push({ type: 'break' })
+      return
+    }
+    
+    const audioIndices = []
+    let processedLine = line
+    let offset = 0
+    
+    matches.forEach((match, localIndex) => {
+      const startPos = match.index - offset
+      const endPos = startPos + match.length
+      
+      processedLine = processedLine.slice(0, startPos) + processedLine.slice(endPos)
+      offset += match.length
+      
+      audioIndices.push(globalAudioIndex)
+      globalAudioIndex++
     })
-  }
+    
+    processedLine = processedLine.trim()
+    
+    if (processedLine) {
+      result.push({
+        type: 'audio-line',
+        text: processedLine,
+        audioIndex: audioIndices[0],
+        allAudioIndices: audioIndices
+      })
+    } else {
+      result.push({ type: 'break' })
+    }
+  })
   
   return result
+})
+
+const hasAudioMarkers = computed(() => {
+  return parsedContent.value.some(seg => seg.type === 'audio-line')
 })
 
 function isCurrentAudio(index) {
@@ -92,33 +125,84 @@ function isCurrentAudio(index) {
 }
 
 function playAudio(index) {
+  if (!hasApiLink.value) {
+    return
+  }
   emit('audio-click', index)
 }
 </script>
 
 <style scoped>
 .chapter-content {
-  white-space: pre-wrap;
+  white-space: normal;
   line-height: 2;
+  position: relative;
 }
 
-.audio-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+.audio-sentence {
+  display: inline;
+  padding: 2px 6px;
+  margin: 0 2px;
   background-color: rgba(52, 152, 219, 0.1);
   border-radius: 4px;
   border: 1px solid rgba(52, 152, 219, 0.3);
+  cursor: pointer;
+  transition: all 0.2s;
+  color: var(--text-color);
 }
 
-.audio-link:hover {
+.audio-sentence:hover:not(.disabled) {
   background-color: rgba(52, 152, 219, 0.2);
+  border-color: rgba(52, 152, 219, 0.5);
 }
 
-.audio-link.playing {
-  background-color: rgba(46, 204, 113, 0.2);
-  border-color: rgba(46, 204, 113, 0.3);
+.audio-sentence.playing {
+  background-color: rgba(46, 204, 113, 0.15);
+  border-color: rgba(46, 204, 113, 0.4);
   color: #2ecc71;
+}
+
+.audio-sentence.disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  background-color: rgba(150, 150, 150, 0.1);
+  border-color: rgba(150, 150, 150, 0.2);
+}
+
+.audio-indicator {
+  margin-left: 6px;
+  font-size: 14px;
+  opacity: 0.8;
+}
+
+.api-hint {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  background-color: var(--secondary-color);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  z-index: 100;
+  font-size: 14px;
+}
+
+.hint-icon {
+  font-size: 18px;
+}
+
+.hint-link {
+  color: var(--accent-color);
+  text-decoration: none;
+  margin-left: 8px;
+}
+
+.hint-link:hover {
+  text-decoration: underline;
 }
 </style>
